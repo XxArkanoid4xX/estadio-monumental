@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { chromium, devices } from 'playwright';
+import { PerspectiveCamera, Vector3 } from 'three';
+import { INVENTORY } from '../src/data/inventory.ts';
+import { viewPose } from '../src/view/poses.ts';
+
+const baseURL = process.env.MONUMENTAL_URL || 'http://127.0.0.1:4173/';
+const evidence = process.env.MONUMENTAL_EVIDENCE;
+if (evidence) await mkdir(evidence, { recursive: true });
+const browser = await chromium.launch({
+  executablePath: process.env.MONUMENTAL_CHROMIUM,
+  args: ['--use-angle=' + (process.env.MONUMENTAL_ANGLE || 'swiftshader'), '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+});
+const faults = [];
+
+async function open(context) {
+  const page = await context.newPage();
+  page.on('pageerror', error => faults.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') faults.push(message.text()); });
+  page.on('response', response => { if (response.status() >= 400) faults.push(response.status() + ' ' + response.url()); });
+  const response = await page.goto(baseURL, { waitUntil: 'domcontentloaded' });
+  assert.equal(response.status(), 200);
+  await page.locator('[data-render="ready"]').waitFor({ timeout: 60000 });
+  const canvas = page.locator('canvas');
+  await canvas.waitFor();
+  assert.ok(await canvas.evaluate(element => element.width > 10 && element.height > 10));
+  return { page, canvas };
+}
+
+async function settled(page) {
+  await page.evaluate(() => new Promise(resolve => {
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }));
+}
+
+async function screenshot(page, name) {
+  if (evidence) await page.screenshot({ path: evidence + '/' + name + '.png', fullPage: true });
+}
+
+try {
+  const desktop = await browser.newContext({ viewport: { width: 1440, height: 920 }, reducedMotion: 'reduce' });
+  const { page, canvas } = await open(desktop);
+  await page.getByRole('heading', { name: 'Estadio Monumental.' }).waitFor();
+  await settled(page);
+  await screenshot(page, 'escritorio');
+  const initial = await canvas.screenshot();
+  const stage = page.locator('#explorador');
+  const area = await canvas.boundingBox();
+  await page.mouse.move(area.x + area.width * .4, area.y + 240);
+  await page.mouse.down();
+  await page.mouse.move(area.x + area.width * .48, area.y + 265, { steps: 8 });
+  await page.mouse.up();
+  await settled(page);
+  assert.notDeepEqual(await canvas.screenshot(), initial, 'la cámara orbital cambia la imagen');
+  const orbited = await canvas.screenshot();
+  await page.getByRole('button', { name: 'Acercar', exact: true }).click();
+  await settled(page);
+  assert.notDeepEqual(await canvas.screenshot(), orbited, 'el zoom cambia la imagen');
+  await page.getByRole('button', { name: 'Aérea', exact: true }).click();
+  assert.equal(await stage.getAttribute('data-mode'), 'aerial');
+  await page.getByRole('button', { name: 'Etiquetas de sectores' }).click();
+  await settled(page);
+  await screenshot(page, 'aerea');
+  await page.locator('[data-sector-marker="cordillera"]').click();
+  await page.getByRole('heading', { name: 'Cordillera' }).waitFor();
+  await settled(page);
+
+  // Project a known available seat with the same pose and click its chair in the WebGL canvas.
+  const box = await canvas.boundingBox();
+  const aspect = box.width / box.height;
+  const pose = viewPose('sector', aspect, 'cordillera', null);
+  const camera = new PerspectiveCamera(43, aspect, .55, 800);
+  camera.position.set(...pose.position);
+  camera.lookAt(...pose.target);
+  camera.updateMatrixWorld();
+  const seat = INVENTORY.get('cordillera').find(s => s.row === 12 && s.number > 62 && s.available);
+  assert.ok(seat);
+  const goal = new Vector3(...seat.position);
+  goal.y += .58;
+  goal.x -= Math.sin(seat.yaw) * .18;
+  goal.z -= Math.cos(seat.yaw) * .18;
+  goal.project(camera);
+  await page.mouse.click(box.x + (goal.x * .5 + .5) * box.width, box.y + (.5 - goal.y * .5) * box.height);
+  await page.getByText(seat.id, { exact: true }).waitFor({ timeout: 8000 });
+  await page.getByRole('button', { name: 'Ver desde mi butaca' }).click();
+  assert.equal(await stage.getAttribute('data-mode'), 'seat');
+  await settled(page);
+  await screenshot(page, 'butaca-cordillera');
+  const firstView = await canvas.screenshot();
+  await canvas.focus();
+  await page.keyboard.press('ArrowRight');
+  await settled(page);
+  assert.notDeepEqual(await canvas.screenshot(), firstView, 'se puede mirar alrededor desde la butaca');
+  await page.getByRole('button', { name: 'Confirmar selección' }).click();
+  await page.getByRole('status').filter({ hasText: 'Selección de demostración confirmada' }).waitFor({ timeout: 3500 });
+  await page.getByRole('button', { name: 'General', exact: true }).click();
+  await page.getByText(seat.id, { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Buscar por código' }).click();
+  await page.getByLabel('Código de localidad').fill('RN-77-999');
+  await page.getByRole('button', { name: 'Buscar localidad' }).click();
+  await page.getByRole('alert').waitFor();
+  await page.getByLabel('Código de localidad').fill('rn 4 10');
+  await page.getByRole('button', { name: 'Buscar localidad' }).click();
+  await page.getByText('RN-04-010', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Ver desde mi butaca' }).click();
+  await settled(page);
+  assert.notDeepEqual(await canvas.screenshot(), firstView, 'dos localidades muestran perspectivas diferentes');
+  await screenshot(page, 'butaca-rapa-nui');
+  const day = await canvas.screenshot();
+  await page.getByRole('button', { name: 'Iluminación nocturna' }).click();
+  assert.equal(await stage.getAttribute('data-light'), 'night');
+  await settled(page);
+  assert.notDeepEqual(await canvas.screenshot(), day, 'el cambio a noche modifica la escena');
+  await page.getByRole('button', { name: 'General', exact: true }).click();
+  await settled(page);
+  await screenshot(page, 'noche');
+  await page.getByRole('button', { name: 'Todos los sectores' }).click();
+  assert.equal(await page.locator('.sector-button').count(), 9);
+  await page.getByRole('button', { name: /AR Arica/ }).click();
+  await page.getByRole('heading', { name: 'Arica' }).waitFor();
+  await page.getByRole('button', { name: /no disponible/ }).first().click();
+  assert.equal(await page.getByRole('button', { name: 'Confirmar selección' }).isEnabled(), false);
+  await desktop.close();
+  console.log('Escritorio: giro, zoom, aérea, sector, raycast de butaca, búsqueda, perspectiva, iluminación y confirmación.');
+
+  const tablet = await browser.newContext({ ...devices['iPad (gen 7)'], reducedMotion: 'reduce' });
+  const tabletPage = await open(tablet);
+  await tabletPage.page.evaluate(() => document.fonts.ready);
+  assert.ok(await tabletPage.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+  await tabletPage.page.getByRole('button', { name: 'Aérea', exact: true }).tap();
+  await settled(tabletPage.page);
+  await screenshot(tabletPage.page, 'tablet');
+  await tablet.close();
+  console.log('Tablet: vista aérea con controles táctiles y sin desbordamiento.');
+
+  const mobile = await browser.newContext({ ...devices['iPhone 13'], reducedMotion: 'reduce' });
+  const phone = await open(mobile);
+  await phone.page.evaluate(() => document.fonts.ready);
+  assert.ok(await phone.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+  const phoneBox = await phone.canvas.boundingBox();
+  const cdp = await mobile.newCDPSession(phone.page);
+  const x = Math.round(phoneBox.x + phoneBox.width * .42), y = Math.round(phoneBox.y + phoneBox.height * .55);
+  await settled(phone.page);
+  const beforeTouch = await phone.canvas.screenshot();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  for (let i = 1; i <= 7; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + i * 6, y: y + i }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await settled(phone.page);
+  assert.notDeepEqual(await phone.canvas.screenshot(), beforeTouch, 'la órbita responde al arrastre táctil');
+  await screenshot(phone.page, 'telefono');
+  await phone.page.getByRole('button', { name: /TU Tucapel/ }).tap();
+  await phone.page.getByRole('heading', { name: 'Tucapel' }).waitFor();
+  await phone.page.getByLabel('Fila', { exact: true }).selectOption('4');
+  await phone.page.getByRole('button', { name: /, disponible/ }).first().tap();
+  await phone.page.getByRole('button', { name: 'Ver desde mi butaca' }).tap();
+  assert.equal(await phone.page.locator('#explorador').getAttribute('data-mode'), 'seat');
+  await mobile.close();
+  console.log('Teléfono: órbita táctil, selección de sector y fila, butaca y perspectiva.');
+  assert.deepEqual(faults, [], 'sin errores de consola, página o HTTP');
+} finally {
+  await browser.close();
+}
