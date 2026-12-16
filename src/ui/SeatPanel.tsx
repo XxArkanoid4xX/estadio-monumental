@@ -1,13 +1,21 @@
-import { useState, type Dispatch, type FormEvent } from 'react';
+import { useId, useState, type Dispatch, type FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronRight, CircleHelp, MapPin, Search, ScanLine, Ticket, View } from 'lucide-react';
-import { findSeat, INVENTORY, type Seat } from '../data/inventory.ts';
+import { findSeat, INVENTORY, TOTAL_SEATS, type Seat } from '../data/inventory.ts';
 import { SECTOR_BY_ID, SECTORS, type Sector, type SectorId } from '../model/layout.ts';
 import type { Action, ExperienceState } from './selection.ts';
+import { SeatPlan } from './SeatPlan.tsx';
+import { SeatComparison } from './SeatComparison.tsx';
 
 const integer = new Intl.NumberFormat('es-CL');
 const currency = new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP', maximumFractionDigits: 0 });
 
 interface PanelProps { state: ExperienceState; dispatch: Dispatch<Action> }
+
+function revealViewer() {
+  if (window.matchMedia('(max-width: 790px)').matches) {
+    document.getElementById('explorador')?.scrollIntoView({ block: 'start' });
+  }
+}
 
 function SeatSearch({ onFind }: { onFind: (seat: Seat) => void }) {
   const [opened, setOpened] = useState(false);
@@ -34,12 +42,27 @@ function SeatSearch({ onFind }: { onFind: (seat: Seat) => void }) {
 function RowSeats({ sector, selected, onSeat }: { sector: Sector; selected: Seat | null; onSeat: (seat: Seat) => void }) {
   const seats = INVENTORY.get(sector.id)!;
   const [row, setRow] = useState(selected?.row ?? 1);
-  const rowSeats = seats.filter(seat => seat.row === row);
+  const [block, setBlock] = useState<number | null>(null);
+  const rowId = useId();
+  const blockId = useId();
+  const rowSeats = seats.filter(seat => seat.row === row && (block === null || seat.block === block));
   return <>
-    <div className="row-picker"><label htmlFor="choose-row">Fila</label><select id="choose-row" value={row} onChange={event => setRow(Number(event.target.value))}>
-      {Array.from({ length: sector.rows }, (_, i) => <option key={i + 1} value={i + 1}>Fila {i + 1}</option>)}
-    </select></div>
-    <div className="seat-options" aria-label={'Asientos de la fila ' + row}>
+    <div className="location-filters">
+      <div>
+        <label htmlFor={rowId}>Fila</label>
+        <select id={rowId} value={row} onChange={event => setRow(Number(event.target.value))}>
+          {Array.from({ length: sector.rows }, (_, i) => <option key={i + 1} value={i + 1}>Fila {i + 1}</option>)}
+        </select>
+      </div>
+      <div>
+        <label htmlFor={blockId}>Bloque</label>
+        <select id={blockId} value={block ?? ''} onChange={event => setBlock(event.target.value === '' ? null : Number(event.target.value))}>
+          <option value="">Todos</option>
+          {Array.from({ length: sector.blocks }, (_, i) => <option key={i} value={i}>Bloque {i + 1}</option>)}
+        </select>
+      </div>
+    </div>
+    <div className="seat-options" role="group" aria-label={'Asientos de la fila ' + row}>
       {rowSeats.map(seat => (
         <button key={seat.id} className={!seat.available ? 'unavailable-seat' : ''} aria-pressed={selected?.id === seat.id}
           aria-label={'Asiento ' + seat.number + ', ' + (seat.available ? 'disponible' : 'no disponible')}
@@ -65,9 +88,7 @@ function CurrentSeat({ seat, state, dispatch }: PanelProps & { seat: Seat }) {
     </dl>
     <button className="primary-button" onClick={() => {
       dispatch({ type: 'view', view: state.view === 'seat' ? 'location' : 'seat' });
-      if (window.matchMedia('(max-width: 790px)').matches) {
-        document.getElementById('explorador')?.scrollIntoView({ block: 'start' });
-      }
+      revealViewer();
     }}>
       {state.view === 'seat' ? <MapPin size={17} /> : <View size={17} />}
       {state.view === 'seat' ? 'Ver ubicación' : 'Ver desde mi butaca'}
@@ -92,21 +113,31 @@ export function SeatPanel({ state, dispatch }: PanelProps) {
   const sector = state.sector ? SECTOR_BY_ID.get(state.sector) : undefined;
   const seats = sector ? INVENTORY.get(sector.id)! : [];
   const onSeat = (seat: Seat) => dispatch({ type: 'seat', seat });
-  return <aside className="seat-panel" id="localidades" aria-labelledby="panel-heading">
+  const onSector = (id: SectorId) => dispatch({ type: 'sector', id });
+  return <aside className="seat-panel" id="localidades" tabIndex={-1} aria-labelledby="panel-heading">
     <div className="panel-heading">
       {sector && <button className="back-button" onClick={() => dispatch({ type: 'clear' })}><ArrowLeft size={14} /> Todos los sectores</button>}
       <span className="panel-kicker"><ScanLine size={15} /> {sector ? sector.kind + ' · ' + sector.side : 'Plano interactivo'}</span>
       <h2 id="panel-heading">{sector ? sector.name : 'Sectores'}</h2>
       {sector
         ? <p>{integer.format(seats.length)} localidades de demostración · {currency.format(sector.price)}</p>
-        : <p>Elige una tribuna en el modelo o en la lista para explorar sus localidades.</p>}
+        : <p>{integer.format(TOTAL_SEATS)} localidades de demostración</p>}
     </div>
-    {sector ? <div className="panel-body active-sector">
-      {state.seat && <CurrentSeat seat={state.seat} state={state} dispatch={dispatch} />}
-      <RowSeats key={sector.id + ':' + (state.seat?.row ?? 1)} sector={sector} selected={state.seat} onSeat={onSeat} />
-      {!state.seat && <p className="panel-tip"><ArrowUpRight size={15} /> También puedes seleccionar una localidad directamente en el modelo.</p>}
-      {!sector.chairs && <p className="panel-tip">La galería o el codo se representa con gradas de hormigón. Los números señalan posiciones simuladas en la grada.</p>}
-    </div> : <div className="panel-body"><SectorList onSector={id => dispatch({ type: 'sector', id })} /></div>}
+    <div className={'panel-body' + (sector ? ' active-sector' : '')}>
+      <SeatPlan selected={state.sector} choose={onSector} />
+      {sector ? <>
+        {state.seat && <CurrentSeat seat={state.seat} state={state} dispatch={dispatch} />}
+        {state.view === 'seat' && state.seat && state.previousPerspective && (
+          <SeatComparison current={state.seat} previous={state.previousPerspective} onCompare={seat => {
+            dispatch({ type: 'compare', seat });
+            revealViewer();
+          }} />
+        )}
+        <RowSeats key={sector.id + ':' + (state.seat?.row ?? 1)} sector={sector} selected={state.seat} onSeat={onSeat} />
+        {!state.seat && <p className="panel-tip"><ArrowUpRight size={15} /> También puedes seleccionar una localidad directamente en el modelo.</p>}
+        {!sector.chairs && <p className="panel-tip">La galería o el codo se representa con gradas de hormigón. Los números señalan posiciones simuladas en la grada.</p>}
+      </> : <SectorList onSector={onSector} />}
+    </div>
     <div className="panel-footer">
       <SeatSearch onFind={onSeat} />
       <p><CircleHelp size={14} /> Localidades, precios y disponibilidad de demostración.</p>

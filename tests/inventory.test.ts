@@ -62,6 +62,28 @@ test('las cámaras dependen de la localidad y la vista aérea se adapta a móvil
   assert.ok(viewPose('aerial', .72, null, null).position[1] > viewPose('aerial', 1.5, null, null).position[1]);
 });
 
+test('el comparador alterna las dos perspectivas visitadas y conserva el estado de luz', () => {
+  const first = findSeat('RN-04-010')!, second = findSeat('CO-04-010')!;
+  let state = changeSelection(initialSelection, { type: 'seat', seat: first });
+  state = changeSelection(state, { type: 'view', view: 'seat' });
+  state = changeSelection(state, { type: 'seat', seat: second });
+  assert.equal(state.lastPerspective, first, 'localizar una butaca todavía no registra una perspectiva');
+  state = changeSelection(state, { type: 'view', view: 'seat' });
+  state = changeSelection(state, { type: 'light', mode: 'night' });
+  assert.equal(state.previousPerspective, first);
+  state = changeSelection(state, { type: 'confirm' });
+  const compared = changeSelection(state, { type: 'compare', seat: first });
+  assert.equal(compared.view, 'seat');
+  assert.equal(compared.sector, first.sector);
+  assert.equal(compared.seat, first);
+  assert.equal(compared.previousPerspective, second);
+  assert.equal(compared.confirmed, false);
+  assert.equal(compared.lighting, 'night');
+  const back = changeSelection(compared, { type: 'compare', seat: second });
+  assert.equal(back.seat, second);
+  assert.ok(back.revision > compared.revision);
+});
+
 test('el estado conserva la butaca al navegar y bloquea confirmaciones sin disponibilidad', () => {
   const seat = findSeat('RN-04-010')!;
   assert.equal(seat.available, true);

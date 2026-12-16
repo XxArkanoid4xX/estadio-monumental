@@ -5,9 +5,10 @@ Explorador independiente del Estadio Monumental David Arellano en Macul, Santiag
 ## Experiencia
 
 - Vista orbital, aérea y de tribuna. Giro, desplazamiento, zoom, pantalla completa y restablecimiento de cámara. Hay controles para mouse, teclado y pantalla táctil.
-- Nueve sectores seleccionables desde la escena y desde el panel. Las etiquetas sobre el modelo se pueden mostrar al explorar el recinto.
-- 21.596 localidades generadas con código, sector, fila, número, disponibilidad y precio de demostración. Se pueden elegir desde las gradas, por fila o mediante un código como `RN-04-010`.
+- Nueve sectores seleccionables desde la escena, el plano y la lista. El plano usa la geometría del modelo y distingue Océano de Rapa Nui en la tribuna poniente. Las etiquetas sobre el modelo se pueden mostrar al explorar el recinto.
+- 21.596 localidades generadas con código, sector, fila, número, disponibilidad y precio de demostración. Se pueden elegir desde las gradas, por fila y bloque o mediante un código como `RN-04-010`.
 - Cámara a altura aproximada de una persona sentada, giro desde la localidad y confirmación simulada. La selección se conserva al volver a la vista general.
+- Comparación entre las dos últimas perspectivas visitadas con altura estimada de observación y distancia horizontal al borde más cercano de la cancha.
 - Iluminación diurna y nocturna con focos, graderías escalonadas, fachada de Marathon, cubierta de poniente, pantallas de cabecera y terreno de juego sin pista atlética.
 
 | Tribuna o galería | Ubicación relativa | Localidades de demostración |
