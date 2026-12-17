@@ -10,13 +10,13 @@ const pylons: Point[] = [
   [61, PLAZA_LEVEL, -76], [69, PLAZA_LEVEL, -31], [69, PLAZA_LEVEL, 31], [61, PLAZA_LEVEL, 76],
 ];
 
-export function createLighting(shadows: boolean) {
+export function createLighting(detailedShadows: boolean) {
   const group = new T.Group();
   const sky = new T.HemisphereLight(0xf4f1dc, 0x736e57, 2);
   const sun = new T.DirectionalLight(0xffecd2, 2.7);
   sun.position.set(-76, 96, 35);
-  sun.castShadow = shadows;
-  sun.shadow.mapSize.set(shadows ? 2048 : 1024, shadows ? 2048 : 1024);
+  sun.castShadow = true;
+  sun.shadow.mapSize.setScalar(detailedShadows ? 2048 : 1024);
   Object.assign(sun.shadow.camera, { left: -100, right: 100, top: 105, bottom: -105, near: 1, far: 270 });
   sun.shadow.bias = -.00023;
   sun.shadow.normalBias = .095;
@@ -59,7 +59,7 @@ export function createLighting(shadows: boolean) {
       spot.target.position.set(-Math.sign(x) * 7, 0, z * .56);
       spot.castShadow = index === 1 || index === 6;
       if (spot.castShadow) {
-        spot.shadow.mapSize.setScalar(shadows ? 1024 : 512);
+        spot.shadow.mapSize.setScalar(detailedShadows ? 1024 : 512);
         spot.shadow.camera.near = 3;
         spot.shadow.camera.far = 155;
         spot.shadow.normalBias = .10;
