@@ -7,7 +7,10 @@ import { createLighting, type LightingMode } from '../model/lighting.ts';
 import { createSeating } from '../model/seating.ts';
 import { buildStands, sectorHitMesh } from '../model/stands.ts';
 import { createCamera } from './camera.ts';
-import { sectorCenter, type ViewMode } from './poses.ts';
+import { seatPose, sectorCenter, type ViewMode } from './poses.ts';
+import { marathonFrontage } from '../model/marathon.ts';
+import type { SolarReading } from '../model/solar.ts';
+import { collectSolarBarriers, measureSun } from '../model/solar-exposure.ts';
 
 export interface SceneState {
   view: ViewMode;
@@ -28,7 +31,9 @@ export function mountStadium(canvas: HTMLCanvasElement, callbacks: Callbacks, in
   const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
   const scene = new T.Scene();
   const small = window.matchMedia('(pointer: coarse)').matches || viewport.clientWidth < 650;
-  renderer.shadowMap.enabled = !small;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
   renderer.shadowMap.type = T.PCFShadowMap;
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -38,7 +43,11 @@ export function mountStadium(canvas: HTMLCanvasElement, callbacks: Callbacks, in
   const architecture = buildArchitecture();
   const stand = buildStands();
   const field = buildField();
-  scene.add(architecture, stand, field, seating.group, lighting.group);
+  const neighborhood = marathonFrontage();
+  scene.add(architecture, stand, field, seating.group, lighting.group, neighborhood);
+  scene.updateMatrixWorld(true);
+  const solarBarriers = collectSolarBarriers([architecture, stand, neighborhood]);
+  let solarReading: SolarReading | undefined;
   const proxyMaterial = new T.MeshBasicMaterial({ side: T.DoubleSide });
   const proxies = SECTORS.map(sector => {
     const mesh = sectorHitMesh(sector, proxyMaterial);
@@ -99,7 +108,10 @@ export function mountStadium(canvas: HTMLCanvasElement, callbacks: Callbacks, in
   resize.observe(canvas);
 
   function setState(next: SceneState) {
-    if (next.lighting !== state.lighting) lighting.setMode(next.lighting);
+    if (next.lighting !== state.lighting) {
+      lighting.setMode(next.lighting, solarReading);
+      renderer.shadowMap.needsUpdate = true;
+    }
     if (next.revision !== state.revision) controller.go(next.view, next.sector, next.seat);
     seating.setSelection(next.sector, next.seat, next.view === 'seat');
     ring.visible = Boolean(next.seat && next.view !== 'seat');
@@ -136,6 +148,15 @@ export function mountStadium(canvas: HTMLCanvasElement, callbacks: Callbacks, in
   canvas.addEventListener('webglcontextlost', lost);
 
   return {
+    setSolar(reading?: SolarReading, seat?: Seat | null) {
+      if (reading !== solarReading) {
+        solarReading = reading;
+        lighting.setMode(state.lighting, reading);
+        renderer.shadowMap.needsUpdate = true;
+        invalidate();
+      }
+      return reading && seat ? measureSun(seatPose(seat).position, reading, solarBarriers) : undefined;
+    },
     update: setState,
     zoom: controller.zoom,
     dispose() {
@@ -158,7 +179,7 @@ export function mountStadium(canvas: HTMLCanvasElement, callbacks: Callbacks, in
         }
       });
       lighting.group.traverse(object => {
-        if (object instanceof T.DirectionalLight) object.shadow.dispose();
+        if (object instanceof T.DirectionalLight || object instanceof T.SpotLight) object.shadow.dispose();
       });
       resources.forEach(resource => resource.dispose());
       renderer.dispose();

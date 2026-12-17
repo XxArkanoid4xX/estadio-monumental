@@ -131,6 +131,23 @@ try {
   await page.getByRole('button', { name: 'General', exact: true }).click();
   await settled(page);
   await screenshot(page, 'noche');
+
+  const sunPanel = page.locator('.match-sun');
+  await sunPanel.locator('summary').click();
+  await sunPanel.getByRole('checkbox', { name: 'Simular fecha y hora' }).check();
+  await sunPanel.getByLabel('Fecha del partido').fill('2026-12-21');
+  await sunPanel.getByLabel('Hora del partido').fill('09:00');
+  await sunPanel.locator('output').getByText(/RN-04-010.*(Sol|Sombra)/).waitFor();
+  await settled(page);
+  const earlySun = await canvas.screenshot();
+  await sunPanel.getByLabel('Hora del partido').fill('18:00');
+  await settled(page);
+  assert.notDeepEqual(await canvas.screenshot(), earlySun, 'el horario cambia el sol de la escena');
+  await sunPanel.getByLabel('Hora del partido').fill('23:30');
+  await sunPanel.locator('output').getByText(/Sol bajo el horizonte/).waitFor();
+  assert.equal(await stage.getAttribute('data-light'), 'night');
+  await sunPanel.locator('summary').click();
+
   await page.getByRole('button', { name: 'Todos los sectores' }).click();
   assert.equal(await page.locator('.sector-button').count(), 9);
   const map = page.getByRole('group', { name: 'Plano de los nueve sectores' });
