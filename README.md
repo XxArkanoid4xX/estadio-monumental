@@ -75,3 +75,9 @@ npm run test:browser
 `vercel.json` configura Vite, instalación reproducible con `npm ci` y compilación con `npm run build` hacia `dist`. El proyecto es estático y no necesita variables de entorno. La rama de producción es `main`.
 
 La selección vive en la sesión de la página. La confirmación es una demostración sin pagos ni reservas. Los accesos exteriores se representan de forma visual y su uso efectivo depende de la operación del recinto y del partido.
+
+## Luz del partido y entorno
+
+El simulador usa SunCalc y la hora civil de Chile para calcular altitud, azimut, amanecer y atardecer. El extremo norte está aproximadamente a 9,57° al este del norte verdadero, medido sobre el polígono de la cancha. Se trazan cinco rayos desde la altura de los ojos para estimar la incidencia de la cubierta y las gradas. Dos proyectores generan sombras cacheadas en modo noche. Las intensidades son visuales. [Cancha en OpenStreetMap](https://www.openstreetmap.org/way/52100765).
+
+La calzada, aceras y volúmenes urbanos agregados al frente de Marathon representan el acceso de forma orientativa. La numeración de las localidades sigue el inventario de demostración. [Referencia del club](https://www.colocolo.cl/museo).

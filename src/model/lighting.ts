@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { PLAZA_LEVEL, type Point } from './layout.ts';
 import { MeshBatch, metal } from './mesh.ts';
+import { artificialPower, type SolarReading } from './solar.ts';
 
 export type LightingMode = 'day' | 'night';
 
@@ -52,10 +53,19 @@ export function createLighting(shadows: boolean) {
       }
     }
 
-    if (index === 1 || index === 3 || index === 4 || index === 6) {
-      const spot = new T.SpotLight(0xdde8ff, 0, 213, .76, .78, 1.5);
+    if ([0, 1, 3, 4, 6, 7].includes(index)) {
+      const spot = new T.SpotLight(0xf1f4ff, 0, 205, .69, .88, 1.37);
       spot.position.set(x, top, z);
-      spot.target.position.set(Math.sign(x) * 7, 0, Math.sign(z) * 22);
+      spot.target.position.set(-Math.sign(x) * 7, 0, z * .56);
+      spot.castShadow = index === 1 || index === 6;
+      if (spot.castShadow) {
+        spot.shadow.mapSize.setScalar(shadows ? 1024 : 512);
+        spot.shadow.camera.near = 3;
+        spot.shadow.camera.far = 155;
+        spot.shadow.normalBias = .10;
+        spot.shadow.bias = -.00025;
+        spot.shadow.intensity = .72;
+      }
       spots.push(spot);
       group.add(spot, spot.target);
     }
@@ -63,15 +73,23 @@ export function createLighting(shadows: boolean) {
   const lens = new T.MeshStandardMaterial({ vertexColors: true, color: '#ffffff', emissive: '#e5efcd', emissiveIntensity: 0, roughness: .6 });
   group.add(steel.mesh(metal), lamps.mesh(lens, false), sky, sun, sun.target);
 
-  function setMode(mode: LightingMode) {
-    const night = mode === 'night';
-    sky.color.set(night ? '#bbc9e2' : '#f4f1dc');
-    sky.groundColor.set(night ? '#485266' : '#736e57');
-    sky.intensity = night ? .91 : 2.05;
-    sun.intensity = night ? .31 : 2.48;
-    sun.color.set(night ? '#7c9cc7' : '#ffecd2');
-    lens.emissiveIntensity = night ? 3.2 : .04;
-    spots.forEach(spot => { spot.intensity = night ? 520 : 0; });
+  function setMode(mode: LightingMode, light?: SolarReading) {
+    const power = light ? artificialPower(light.altitude) : mode === 'night' ? 1 : 0;
+    const daylight = light ? T.MathUtils.smoothstep(light.altitude, -7, 14) : 1 - power;
+    sky.color.set('#aabce7').lerp(new T.Color('#f4f1dc'), daylight);
+    sky.groundColor.set('#55586b').lerp(new T.Color('#736e57'), daylight);
+    sky.intensity = T.MathUtils.lerp(1.05, 2.05, daylight);
+    if (light) sun.position.set(...light.direction).multiplyScalar(160);
+    else sun.position.set(-76, 96, 35);
+    sun.visible = light ? light.altitude > 0 : mode === 'day';
+    sun.intensity = light ? 3.0 * Math.pow(Math.max(0, light.direction[1]), .52) : 2.48;
+    sun.color.set(light && light.altitude < 15 ? '#ffd2a9' : '#ffecd2');
+    sun.shadow.needsUpdate = sun.visible;
+    lens.emissiveIntensity = .04 + 3.25 * power;
+    spots.forEach(spot => {
+      spot.visible = power > .002;
+      spot.intensity = (spot.castShadow ? 1080 : 740) * power;
+    });
   }
   setMode('day');
   return { group, setMode };
